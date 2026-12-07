@@ -10,6 +10,11 @@ if (process.env.OPENAI_ALLOW_INSECURE_TLS === 'true') {
 }
 
 const PORT = Number(process.env.PORT || 8765);
+// Local tool: listen on this computer only unless HOST is set on purpose (e.g. HOST=0.0.0.0)
+const HOST = process.env.HOST || '127.0.0.1';
+// Never served even though they sit in the project folder (secrets, server code, dependencies)
+const BLOCKED_FILES = new Set(['server.js', 'package.json', 'package-lock.json']);
+const BLOCKED_DIRS = new Set(['node_modules']);
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 const OPENAI_IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2';
 const MAX_JSON_BYTES = 32 * 1024 * 1024;
@@ -82,8 +87,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`Watermark Remover running at http://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`Watermark Remover running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   if (!OPENAI_API_KEY) {
     console.log('OPENAI_API_KEY is not set. AI repair will fall back to the browser engine.');
   }
@@ -231,11 +236,22 @@ async function handleOpenAIStatus(res) {
 }
 
 function serveStatic(req, res) {
-  const urlPath = decodeURIComponent(new URL(req.url, `http://localhost:${PORT}`).pathname);
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(new URL(req.url, `http://localhost:${PORT}`).pathname);
+  } catch {
+    sendJson(res, 400, { error: 'Bad path' });
+    return;
+  }
   const safePath = urlPath === '/' ? '/index.html' : urlPath;
-  const filePath = path.normalize(path.join(__dirname, safePath));
+  const filePath = path.resolve(__dirname, '.' + safePath);
+  const rel = path.relative(__dirname, filePath);
+  const parts = rel.split(path.sep);
 
-  if (!filePath.startsWith(__dirname)) {
+  // must stay inside the project folder; no dotfiles (.env, .git), no server code or dependencies
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) ||
+      parts.some(p => p.startsWith('.') || BLOCKED_DIRS.has(p)) ||
+      (parts.length === 1 && BLOCKED_FILES.has(parts[0]))) {
     sendJson(res, 403, { error: 'Forbidden' });
     return;
   }

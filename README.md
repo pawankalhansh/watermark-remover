@@ -122,6 +122,7 @@ cd watermark-remover
 npm start
 ```
 The server will start on port `8765` with the necessary Cross-Origin Isolation headers (`COOP` and `COEP`) required for multi-threaded WebAssembly SIMD.
+It listens on `127.0.0.1` only, so other devices on your network cannot reach it. To open it from another device on purpose, start it with `HOST=0.0.0.0`.
 
 ### 3. Open in Browser
 Visit:
